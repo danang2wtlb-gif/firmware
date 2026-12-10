@@ -6,10 +6,6 @@
 #define USB_VID 0x303a
 #define USB_PID 0x1001
 
-// Tombol Boot Bawaan
-static const uint8_t BOOT_PIN = 0;
-#define PIN_BOOT 0
-
 // Bus SPI Utama (Layar, Touch, SD Card, CC1101, NRF24)
 static const uint8_t SS   = 10;
 static const uint8_t MOSI = 11;
@@ -17,11 +13,18 @@ static const uint8_t MISO = 13;
 static const uint8_t SCK  = 14;
 
 // Layar & Backlight
+#ifndef TFT_CS
 #define TFT_CS   10
+#endif
+#ifndef TFT_DC
 #define TFT_DC   16
+#endif
+#ifndef TFT_RST
 #define TFT_RST  46
+#endif
+#ifndef TFT_BL
 #define TFT_BL   3
-#define TOUCH_CS 12
+#endif
 
 // MicroSD Card
 #define SDCARD_CS   48
