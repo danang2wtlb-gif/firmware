@@ -1,0 +1,245 @@
+name: Build ESP32-S3 LCD 3.2 All-in-One
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Setup Arduino CLI & ESP32 Core
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | sh
+          sudo mv bin/arduino-cli /usr/local/bin/
+          arduino-cli config init
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli lib install "LovyanGFX"
+
+      - name: Generate Sketch
+        run: |
+          mkdir -p TFT32_AllInOne
+          cat << 'EOF' > TFT32_AllInOne/TFT32_AllInOne.ino
+          #include <Arduino.h>
+          #include <LovyanGFX.hpp>
+
+          // Konfigurasi Pin ESP32-S3-WROOM-1
+          const int PIN_CS   = 10;
+          const int PIN_DC   = 16;
+          const int PIN_RST  = 46;
+          const int PIN_MOSI = 11;
+          const int PIN_SCK  = 12;
+          const int PIN_MISO = 13;
+          const int PIN_LED  = 3;
+          const int PIN_TCS  = 14; // Pin CS Touchscreen XPT2046
+
+          uint32_t regD3 = 0;
+          uint32_t reg04 = 0;
+          String detectedDriver = "TIDAK TERDETEKSI";
+
+          // Fungsi baca register chip LCD sebelum LovyanGFX mengambil alih bus SPI
+          uint32_t readRawRegister(uint8_t reg, uint8_t bytesToRead) {
+            uint32_t result = 0;
+            digitalWrite(PIN_CS, LOW);
+            digitalWrite(PIN_DC, LOW);
+            for (int i = 7; i >= 0; i--) {
+              digitalWrite(PIN_SCK, LOW);
+              digitalWrite(PIN_MOSI, (reg >> i) & 0x01);
+              delayMicroseconds(2);
+              digitalWrite(PIN_SCK, HIGH);
+              delayMicroseconds(2);
+            }
+            digitalWrite(PIN_DC, HIGH);
+            for (int b = 0; b < bytesToRead; b++) {
+              for (int i = 7; i >= 0; i--) {
+                digitalWrite(PIN_SCK, LOW);
+                delayMicroseconds(2);
+                digitalWrite(PIN_SCK, HIGH);
+                result = (result << 1) | digitalRead(PIN_MISO);
+                delayMicroseconds(2);
+              }
+            }
+            digitalWrite(PIN_CS, HIGH);
+            return result;
+          }
+
+          void detectChipBeforeInit() {
+            pinMode(PIN_CS, OUTPUT);
+            pinMode(PIN_DC, OUTPUT);
+            pinMode(PIN_RST, OUTPUT);
+            pinMode(PIN_MOSI, OUTPUT);
+            pinMode(PIN_SCK, OUTPUT);
+            pinMode(PIN_MISO, INPUT);
+
+            digitalWrite(PIN_CS, HIGH);
+            digitalWrite(PIN_SCK, LOW);
+            digitalWrite(PIN_RST, HIGH); delay(50);
+            digitalWrite(PIN_RST, LOW);  delay(50);
+            digitalWrite(PIN_RST, HIGH); delay(150);
+
+            regD3 = readRawRegister(0xD3, 4);
+            reg04 = readRawRegister(0x04, 4);
+
+            if ((regD3 & 0xFFFF) == 0x9341) detectedDriver = "ILI9341";
+            else if ((regD3 & 0xFFFF) == 0x9486) detectedDriver = "ILI9486";
+            else if ((regD3 & 0xFFFF) == 0x9488) detectedDriver = "ILI9488";
+            else if (((reg04 >> 8) & 0xFF) == 0x85 || (reg04 & 0xFFFF) == 0x7789) detectedDriver = "ST7789";
+            else if ((reg04 & 0xFFFF) == 0x7796) detectedDriver = "ST7796S";
+          }
+
+          class LGFX : public lgfx::LGFX_Device {
+            lgfx::Panel_ILI9341 _panel_instance;
+            lgfx::Bus_SPI       _bus_instance;
+            lgfx::Light_PWM     _light_instance;
+            lgfx::Touch_XPT2046 _touch_instance;
+
+          public:
+            LGFX(void) {
+              {
+                auto cfg = _bus_instance.config();
+                cfg.spi_host = SPI2_HOST;
+                cfg.spi_mode = 0;
+                cfg.freq_write = 40000000;
+                cfg.freq_read  = 16000000;
+                cfg.spi_3wire  = false;
+                cfg.use_lock   = true;
+                cfg.dma_channel = SPI_DMA_CH_AUTO;
+                cfg.pin_sclk = PIN_SCK;
+                cfg.pin_mosi = PIN_MOSI;
+                cfg.pin_miso = PIN_MISO;
+                cfg.pin_dc   = PIN_DC;
+                _bus_instance.config(cfg);
+                _panel_instance.setBus(&_bus_instance);
+              }
+              {
+                auto cfg = _panel_instance.config();
+                cfg.pin_cs           = PIN_CS;
+                cfg.pin_rst          = PIN_RST;
+                cfg.pin_busy         = -1;
+                cfg.panel_width      = 240;
+                cfg.panel_height     = 320;
+                cfg.offset_x         = 0;
+                cfg.offset_y         = 0;
+                cfg.offset_rotation  = 0;
+                cfg.dummy_read_pixel = 8;
+                cfg.dummy_read_bits  = 1;
+                cfg.readable         = true;
+                cfg.invert           = false;
+                cfg.rgb_order        = false;
+                cfg.dlen_16bit       = false;
+                cfg.bus_shared       = true;
+                _panel_instance.config(cfg);
+              }
+              {
+                auto cfg = _light_instance.config();
+                cfg.pin_bl = PIN_LED;
+                cfg.invert = false;
+                cfg.freq   = 44100;
+                cfg.pwm_channel = 7;
+                _light_instance.config(cfg);
+                _panel_instance.setLight(&_light_instance);
+              }
+              {
+                auto cfg = _touch_instance.config();
+                cfg.x_min      = 300;
+                cfg.x_max      = 3900;
+                cfg.y_min      = 200;
+                cfg.y_max      = 3700;
+                cfg.pin_int    = -1;
+                cfg.bus_shared = true;
+                cfg.offset_rotation = 0;
+                cfg.spi_host = SPI2_HOST;
+                cfg.freq     = 2500000;
+                cfg.pin_sclk = PIN_SCK;
+                cfg.pin_mosi = PIN_MOSI;
+                cfg.pin_miso = PIN_MISO;
+                cfg.pin_cs   = PIN_TCS;
+                _touch_instance.config(cfg);
+                _panel_instance.setTouch(&_touch_instance);
+              }
+              setPanel(&_panel_instance);
+            }
+          };
+
+          LGFX tft;
+          bool btnState = false;
+          unsigned long lastSerial = 0;
+
+          void drawButton() {
+            tft.fillRoundRect(35, 210, 170, 55, 10, btnState ? TFT_GREEN : TFT_RED);
+            tft.setTextColor(TFT_WHITE);
+            tft.setTextDatum(MC_DATUM);
+            tft.setTextSize(2);
+            tft.drawString(btnState ? "TEST: ON" : "TEST: OFF", 120, 237);
+          }
+
+          void setup() {
+            Serial.begin(115200);
+            detectChipBeforeInit();
+
+            tft.init();
+            tft.setRotation(0);
+            tft.fillScreen(TFT_BLACK);
+
+            tft.setTextDatum(TL_DATUM);
+            tft.setTextSize(2);
+            tft.setTextColor(TFT_CYAN);
+            tft.setCursor(10, 15);
+            tft.println("ESP32-S3 LCD 3.2");
+
+            tft.setTextColor(TFT_WHITE);
+            tft.setCursor(10, 45);
+            tft.print("Driver: ");
+            tft.setTextColor(TFT_GREEN);
+            tft.println(detectedDriver);
+
+            tft.setTextSize(1);
+            tft.setTextColor(TFT_LIGHTGREY);
+            tft.setCursor(10, 75);
+            tft.printf("Reg 0xD3: 0x%08X", regD3);
+            tft.setCursor(10, 90);
+            tft.printf("Reg 0x04: 0x%08X", reg04);
+
+            drawButton();
+          }
+
+          void loop() {
+            uint16_t x, y;
+            if (tft.getTouch(&x, &y)) {
+              tft.fillCircle(x, y, 3, TFT_WHITE);
+              tft.fillRect(10, 120, 220, 30, TFT_BLACK);
+              tft.setTextDatum(TL_DATUM);
+              tft.setTextSize(2);
+              tft.setTextColor(TFT_YELLOW);
+              tft.setCursor(10, 120);
+              tft.printf("Touch X:%d Y:%d", x, y);
+
+              if (x >= 35 && x <= 205 && y >= 210 && y <= 265) {
+                btnState = !btnState;
+                drawButton();
+                delay(250);
+              }
+            }
+
+            if (millis() - lastSerial > 2000) {
+              lastSerial = millis();
+              Serial.printf("Driver: %s | 0xD3: 0x%08X | 0x04: 0x%08X\n",
+                            detectedDriver.c_str(), regD3, reg04);
+            }
+            delay(10);
+          }
+          EOF
+
+      - name: Compile Firmware (.bin)
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi \
+            --output-dir build \
+            TFT32_AllInOne
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32s3-tft32-allinone-bin
+          path: build/*.bin
