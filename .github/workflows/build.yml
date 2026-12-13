@@ -14,58 +14,37 @@ jobs:
           cd bruce
           git submodule update --init --recursive
 
-      - name: Write Clean esp32s3-ili9341.ini
+      - name: Patch Official esp32s3-ili9341 for Custom Pins
         run: |
           cd bruce
-          cat << 'EOF' > boards/esp32s3-ili9341/esp32s3-ili9341.ini
-          [env:esp32s3-ili9341]
-          extends = esp32_base
-          board = esp32-s3-devkitc-1
-          board_build.partitions = default_16MB.csv
-          board_build.arduino.memory_type = qio_opi
-          board_upload.flash_size = 16MB
+          # Timpa angka pin pada file asli tanpa menghapus board_build.variant
+          sed -i -E 's/(TFT_MISO[[:space:]]*=)[0-9-]+/\113/g' boards/esp32s3-ili9341/esp32s3-ili9341.ini
+          sed -i -E 's/(TFT_MOSI[[:space:]]*=)[0-9-]+/\111/g' boards/esp32s3-ili9341/esp32s3-ili9341.ini
+          sed -i -E 's/(TFT_SCLK[[:space:]]*=)[0-9-]+/\112/g' boards/esp32s3-ili9341/esp32s3-ili9341.ini
+          sed -i -E 's/(TFT_CS[[:space:]]*=)[0-9-]+/\110/g' boards/esp32s3-ili9341/esp32s3-ili9341.ini
+          sed -i -E 's/(TFT_DC[[:space:]]*=)[0-9-]+/\116/g' boards/esp32s3-ili9341/esp32s3-ili9341.ini
+          sed -i -E 's/(TFT_RST[[:space:]]*=)[0-9-]+/\146/g' boards/esp32s3-ili9341/esp32s3-ili9341.ini
+          sed -i -E 's/(TFT_BL[[:space:]]*=)[0-9-]+/\13/g' boards/esp32s3-ili9341/esp32s3-ili9341.ini
+          sed -i -E 's/(TOUCH_CS[[:space:]]*=)[0-9-]+/\114/g' boards/esp32s3-ili9341/esp32s3-ili9341.ini
+          sed -i -E 's/(TOUCH_SCLK[[:space:]]*=)[0-9-]+/\112/g' boards/esp32s3-ili9341/esp32s3-ili9341.ini
+          sed -i -E 's/(TOUCH_MOSI[[:space:]]*=)[0-9-]+/\111/g' boards/esp32s3-ili9341/esp32s3-ili9341.ini
+          sed -i -E 's/(TOUCH_MISO[[:space:]]*=)[0-9-]+/\113/g' boards/esp32s3-ili9341/esp32s3-ili9341.ini
 
-          lib_deps =
-            ${env.lib_deps}
-            moononournation/GFX Library for Arduino@^1.4.7
-            paulstoffregen/XPT2046_Touchscreen
+          # Sesuaikan Flash 16MB & PSRAM OPI untuk N16R8
+          sed -i 's/board_build.partitions.*/board_build.partitions = default_16MB.csv/g' boards/esp32s3-ili9341/esp32s3-ili9341.ini
+          sed -i 's/board_upload.flash_size.*/board_upload.flash_size = 16MB/g' boards/esp32s3-ili9341/esp32s3-ili9341.ini
+          sed -i 's/board_build.arduino.memory_type.*/board_build.arduino.memory_type = qio_opi/g' boards/esp32s3-ili9341/esp32s3-ili9341.ini
 
-          build_flags =
-            ${env.build_flags}
-            -DBOARD_HAS_PSRAM
-            -DARDUINO_USB_CDC_ON_BOOT=1
-            -DDEVICE_NAME='"Bruce-S3-3.2"'
-            -DTFT_DISPLAY_DRIVER_N=4
-            -DTFT_DATA_BUS=0
-            -DTFT_BUS_TYPE=0
-            -DTFT_WIDTH=240
-            -DTFT_HEIGHT=320
-            -DTFT_ROTATION=1
-            -DTFT_IPS=0
-            -DTFT_COL_OFS1=0
-            -DTFT_ROW_OFS1=0
-            -DTFT_COL_OFS2=0
-            -DTFT_ROW_OFS2=0
-            -DTFT_MISO=13
-            -DTFT_MOSI=11
-            -DTFT_SCLK=12
-            -DTFT_CS=10
-            -DTFT_DC=16
-            -DTFT_RST=46
-            -DTFT_BL=3
-            -DTFT_LED=3
-            -DBACKLIGHT_PIN=3
-            -DTFT_BACKLIGHT_ON=HIGH
+          # Paksa aktivasi driver sentuh XPT2046 di akhir konfigurasi
+          cat << 'EOF' >> boards/esp32s3-ili9341/esp32s3-ili9341.ini
+            -DHAS_TOUCH=1
+            -DXPT2046_TOUCH=1
+            -DTOUCH_XPT2046=1
             -DTOUCH_CS=14
             -DTOUCH_SCLK=12
             -DTOUCH_MOSI=11
             -DTOUCH_MISO=13
             -DTOUCH_IRQ=-1
-            -DXPT2046_TOUCH=1
-            -DTOUCH_XPT2046=1
-            -DHAS_TOUCH=1
-            -DSPI_FREQUENCY=40000000
-            -DSPI_READ_FREQUENCY=16000000
             -DSPI_TOUCH_FREQUENCY=2500000
           EOF
 
