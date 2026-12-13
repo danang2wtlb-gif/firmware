@@ -14,7 +14,7 @@ jobs:
           cd bruce
           git submodule update --init --recursive
 
-      - name: Patch Official esp32s3-ili9341 Safely
+      - name: Patch Official esp32s3-ili9341 & Fix XPT2046 SPI
         run: |
           cd bruce
           python3 - << 'EOF'
@@ -42,16 +42,19 @@ jobs:
           for key, val in pins.items():
               content = re.sub(rf"(-D{key}\s*=)[0-9-]+", rf"\g<1>{val}", content)
 
+          # Hapus baris TOUCH_IRQ jika ada agar polling XPT2046 selalu berjalan
+          content = re.sub(r".*-DTOUCH_IRQ.*\n?", "", content)
+
           # Sesuaikan Flash 16MB & PSRAM OPI untuk N16R8
           content = re.sub(r"board_build\.partitions\s*=.*", "board_build.partitions = default_16MB.csv", content)
           content = re.sub(r"board_upload\.flash_size\s*=.*", "board_upload.flash_size = 16MB", content)
           content = re.sub(r"board_build\.arduino\.memory_type\s*=.*", "board_build.arduino.memory_type = qio_opi", content)
 
-          # Pastikan XPT2046 aktif tepat setelah baris TOUCH_CS
+          # Pastikan XPT2046 aktif dengan bus SPI utama
           if "XPT2046_TOUCH" not in content:
               content = re.sub(
                   r"(-DTOUCH_CS\s*=\s*14)",
-                  r"\1\n  -DHAS_TOUCH=1\n  -DXPT2046_TOUCH=1\n  -DTOUCH_XPT2046=1\n  -DTOUCH_SCLK=12\n  -DTOUCH_MOSI=11\n  -DTOUCH_MISO=13\n  -DTOUCH_IRQ=-1",
+                  r"\1\n  -DHAS_TOUCH=1\n  -DXPT2046_TOUCH=1\n  -DTOUCH_XPT2046=1\n  -DTOUCH_SCLK=12\n  -DTOUCH_MOSI=11\n  -DTOUCH_MISO=13\n  -DSPI_TOUCH_FREQUENCY=2500000",
                   content,
               )
 
@@ -61,6 +64,9 @@ jobs:
           print("=== ISI FINAL esp32s3-ili9341.ini ===")
           print(content)
           EOF
+
+          # Cetak isi src/hal/inputs/touch.cpp untuk memastikan cara Bruce menginisialisasi SPI touch
+          cat src/hal/inputs/touch.cpp
 
       - name: Set up Python & PlatformIO
         uses: actions/setup-python@v5
